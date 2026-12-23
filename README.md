@@ -1,129 +1,42 @@
-# warranty-repair-database
-Database project for a warranty repair management system
-## Опис проєкту
+# Warranty Repair Database
 
-Проєкт присвячений розробці реляційної бази даних для системи управління гарантійним ремонтом пристроїв.
+A PostgreSQL database for an electronics repair centre, covering a repair from intake to return. It has 12 tables, transactional operations, integrity tests and index analysis.
 
-База даних забезпечує зберігання та обробку інформації про клієнтів, пристрої, ремонтні випадки, діагностику, погодження ремонту, складські запаси, виконання ремонтних робіт, перевірки якості та повернення пристроїв клієнтам.
+Team project of three, Kyiv School of Economics, 2026.
 
-Проєкт реалізовано з використанням PostgreSQL.
-## склад команди
-Anastasiia Novitska, Sofia Shevchenko, Ponomarenko Kateryna. group 2.
+## My contribution (Anastasiia Novytska)
 
-## Вимоги
+- **Business queries** (`04_queries.sql`): repair queue, parts used, technician results. Each finished job is matched with the first inspection after it, so a repeated repair is not credited to the first technician.
+- **Concurrency** (`05_concurrency.sql`): two sessions compete for the last part. `SELECT ... FOR UPDATE` makes the second one wait, then see that nothing is left.
+- **Integrity tests** (`06_integrity_tests.sql`): four invalid writes that the database must reject.
+- **Performance** (`07_performance.sql`): query plans before and after indexing, on 60,000 generated repairs.
 
-Для запуску проєкту необхідно мати:
+Schema and test data: Sofiia Shevchenko. Transactional operations: Kateryna Ponomarenko.
 
-- PostgreSQL 18;
-- pgAdmin 4 або інший інструмент для виконання SQL-запитів;
-- за бажанням — `psql` для запуску скриптів через командний рядок.
+## Index results
 
-## Структура проєкту
+Single runs on PostgreSQL 18:
 
-- `sql/schema.sql` — створення таблиць бази даних, первинних і зовнішніх ключів та обмежень цілісності.
-- `sql/data.sql` — наповнення таблиць початковими тестовими даними.
-- `03_transaction_demo.sql` — демонстрація COMMIT і ROLLBACK для резервування деталей.
-- `04_queries.sql` — бізнес-запити для отримання інформації про ремонтні випадки, складські запаси та роботу працівників.
-- `05_concurrency.sql` — демонстрація конкурентного доступу до складських запасів.
-- `06_integrity_tests.sql` — перевірки обмежень цілісності бази даних.
-- `07_performance.sql` — аналіз продуктивності запитів та впливу індексів.
-- `sql/Operations/` — транзакційні SQL-скрипти, що реалізують основні етапи процесу ремонту.
-- `main_report.md` — основний звіт; `report_queries_concurrency.md`, `report_scenerio.md` — технічні звіти з результатами перевірок і експериментів.
+| Query | Before | After | Plan change |
+|---|---|---|---|
+| Repair history of one device | 1.181 ms, 621 buffers | 0.021 ms, 3 buffers | Seq Scan → Bitmap Index Scan |
+| Repair queue | 6.915 ms | 5.291 ms | Seq Scan on work orders → Index Only Scan |
 
-## Інструкція із запуску
+The queue gains little: it still scans all repairs and looks up a device for each of the 1,874 rows. Its partial index covers only waiting jobs and takes 64 kB.
 
-### 1. Створення бази даних
-
-Створіть нову базу даних PostgreSQL з назвою `repair_service`.
-
-Це можна зробити через pgAdmin 4 або за допомогою команди:
-
-```sql
-CREATE DATABASE repair_service;
-```
-
-### 2. Створення структури бази даних
-
-Виконайте файл `sql/schema.sql`. Він створить усі таблиці, зв'язки між ними та обмеження цілісності.
-
-За допомогою `psql`:
+## Run
 
 ```bash
+createdb repair_service
 psql -d repair_service -f sql/schema.sql
-```
-
-### 3. Заповнення тестовими даними
-
-Після створення структури виконайте `sql/data.sql`:
-
-```bash
 psql -d repair_service -f sql/data.sql
+psql -d repair_service -f 04_queries.sql
+psql -d repair_service -f 06_integrity_tests.sql   # errors are expected
+psql -d repair_service -f 07_performance.sql       # generates 60,000 repairs
 ```
 
-Після цього база даних міститиме початкові тестові записи, необхідні для перевірки роботи системи.
+For `05_concurrency.sql`, open two sessions and follow the steps in the comments.
 
-### Порядок запуску
+## Reports
 
-1. `sql/schema.sql`
-2. `sql/data.sql`
-3. `03_transaction_demo.sql`
-4. `04_queries.sql`
-5. `05_concurrency.sql` — у двох окремих сесіях, за кроками з коментарів
-6. `06_integrity_tests.sql` — помилки очікувані
-7. `07_performance.sql` — на свіжій базі (після кроків 1–2), бо генерує 60 000 ремонтів
-8. `sql/Operations/01–09` — сценарії з `sql/scenarios.txt`, на свіжій базі (після кроків 1–2)
-
-## Запуск SQL-скриптів
-
-### Бізнес-запити
-
-Файл `04_queries.sql` містить запити для отримання інформації про:
-
-- поточну чергу ремонтів;
-- кількість пристроїв із високим пріоритетом, що очікують на ремонт;
-- деталі та їх кількість, використані під час погоджених ремонтів;
-- кількість виконаних робіт і успішних перевірок для кожного техніка.
-
-### Тестування конкурентного доступу
-
-Файл `05_concurrency.sql` демонструє роботу з конкурентними транзакціями під час резервування деталей зі складу.
-
-Для відтворення сценарію необхідно відкрити дві окремі сесії підключення до тієї самої бази даних та виконати команди у порядку, зазначеному в коментарях до скрипту.
-
-### Перевірка цілісності даних
-
-Файл `06_integrity_tests.sql` містить перевірки обмежень бази даних, зокрема:
-
-- унікальності серійних номерів пристроїв;
-- допустимої кількості зарезервованих деталей;
-- допустимих значень пріоритету ремонту;
-- наявності відповідного ремонтного випадку для зовнішнього ключа.
-
-Деякі операції навмисно порушують обмеження, тому очікуваним результатом таких перевірок є помилки PostgreSQL.
-
-### Аналіз продуктивності
-
-Файл `07_performance.sql` містить запити для аналізу продуктивності бази даних за допомогою `EXPLAIN (ANALYZE, BUFFERS)`.
-
-Аналіз охоплює пошук історії ремонтів конкретного пристрою, формування черги ремонтів, а також порівняння виконання запитів до та після створення індексів.
-
-## Транзакційні операції
-
-Папка `sql/Operations/` містить SQL-скрипти, що реалізують основні етапи життєвого циклу ремонтного випадку:
-
-1. `01_InTake.sql` — реєстрація нового ремонтного випадку.
-2. `02_Diagnostic.sql` — діагностика пристрою та перевірка гарантії.
-3. `03_Approval.sql` — фіксація рішення клієнта щодо ремонту.
-4. `04_Reserve.sql` — резервування необхідних деталей.
-5. `05_Start.sql` — початок ремонтних робіт.
-6. `06_Finish.sql` — завершення ремонтних робіт.
-7. `07_Inspection.sql` — перевірка результату ремонту.
-8. `08_Rework.sql` — створення повторного завдання у разі невдалої перевірки.
-9. `09_Return.sql` — повернення пристрою клієнту.
-
-Скрипти виконуються окремо відповідно до поточного стану ремонтного випадку. Перед запуском необхідно перевірити та за потреби змінити вхідні значення й ідентифікатори записів відповідно до наявних даних у базі.
-
-## Звіти
-
-Основний звіт — `main_report.md`; додаткові технічні звіти — `report_queries_concurrency.md` і `report_scenerio.md`. Вони містять детальні результати тестування, аналізу транзакцій, конкурентного доступу та продуктивності запитів.
-
+Full reports, in Ukrainian: `main_report.md`, `report_queries_concurrency.md`, `report_scenerio.md`.
